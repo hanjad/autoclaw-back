@@ -48,13 +48,15 @@ Only the first group is needed to run on Render. The rest are guides.
 9. **Host the frontend** (Vercel, Netlify or Cloudflare Pages) with the environment variable `VITE_API_URL` set to your Render address, build command `npm run build`, output folder `dist`.
 10. **Come back to Render** and set `FRONTEND_URL` and `CORS_ALLOWED_ORIGINS` to the frontend's real address. Saving redeploys. Log in from the live site.
 
+The database is **not** on Render: it lives on AWS RDS. Create and test it first with `DATABASE-AWS.md`, then come back here.
+
 ## 1. Pick your plan first
 
 | | Free (testing) | Paid (real users) |
 |---|---|---|
 | Web service | Spins down after 15 min idle; the next visit takes about a minute | Always on, from about $7/month |
 | Uploaded files | **Lost on every restart or deploy** | Kept if you attach a persistent disk |
-| Database | Free Postgres **expires 30 days after creation** (14 days grace) | Paid Postgres plans, no expiry |
+| Database | AWS RDS (see `DATABASE-AWS.md`). Render's own free Postgres would expire after 30 days | Same RDS database |
 | Outbound email (SMTP ports 25, 465, 587) | **Blocked** | 465 and 587 work (25 stays blocked) |
 | Shell and one-off jobs | Not available | Available |
 
@@ -68,6 +70,7 @@ database to paid plans and attach the disk (section 5). Pricing changes, so chec
    bank account numbers are stored encrypted with it and become unreadable if it changes.
 3. Render, **New, Blueprint**, choose the repo. Render reads `render.yaml` and asks for the values marked `sync: false`:
    - `APP_KEY`: the value from step 2
+   - `DB_HOST`, `DB_USERNAME`, `DB_PASSWORD`: from your RDS database (`DATABASE-AWS.md`)
    - `FRONTEND_URL`: your site, e.g. `https://autoclaw.example.com` (no trailing slash; use your Vercel/Netlify URL for now)
    - `CORS_ALLOWED_ORIGINS`: the same value
 4. Optional but needed on an empty database: add `INITIAL_ADMIN_EMAIL` and `INITIAL_ADMIN_PASSWORD` (12+ characters)
@@ -84,21 +87,11 @@ Build the React app with `VITE_API_URL=https://<your-service>.onrender.com` (thi
 (Vercel, Netlify, Cloudflare Pages), then set `FRONTEND_URL` and `CORS_ALLOWED_ORIGINS` on the API to that site's exact
 origin. Saving environment variables redeploys the service.
 
-## 4. Email (the free plan can't use SMTP)
+## 4. Email
 
-Pick one:
-
-- **Testing:** leave `MAIL_MAILER=log`. Verification codes and invite links appear in Render's **Logs** tab.
-- **Resend over HTTPS (works on free):** run `composer require resend/resend-php` locally and commit `composer.json` and
-  `composer.lock`. Verify your sending domain in Resend, then set `MAIL_MAILER=resend`, `RESEND_API_KEY` and
-  `MAIL_FROM_ADDRESS` (an address on that domain).
-- **Your own SMTP server** (e.g. mail.6bytes.site): needs a paid web service. Set `MAIL_MAILER=smtp`, `MAIL_SCHEME=smtps`,
-  `MAIL_HOST`, `MAIL_PORT=465`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`.
-
-With `MAIL_MAILER=log`, `render.yaml` also sets `MAIL_LOG_CHANNEL=mail_stderr`, so email contents show in the Logs tab even though
-`LOG_LEVEL` is `warning`.
-
-Mail is sent while the request waits. If your mail provider is slow, registration is slow too; a queue is the fix later.
+The free plan can't use SMTP, so use Resend over HTTPS. Follow `EMAIL.md` (account, domain, `composer require resend/resend-php`,
+test, Render settings). Until then leave `MAIL_MAILER=log`: with `MAIL_LOG_CHANNEL=mail_stderr` (already in `render.yaml`) the
+verification codes and invite links appear in Render's **Logs** tab, so you can still test.
 
 ## 5. Keeping uploads (paid plan)
 
@@ -117,7 +110,7 @@ never be public.
 | `APP_ENV`, `APP_DEBUG` | render.yaml | `production` and `false`. Never `true` online |
 | `APP_URL` | optional | Defaults to Render's `RENDER_EXTERNAL_URL`. Set it when you add a custom domain |
 | `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS` | you | Exact frontend origin |
-| `DB_*` | render.yaml | Filled from the Render database automatically |
+| `DB_*` | render.yaml + you | Host, user and password come from RDS; the rest is preset (`DB_SSLMODE=require`) |
 | `LOG_CHANNEL=stderr` | render.yaml | Logs go to the Logs tab |
 | `MAIL_*`, `RESEND_API_KEY` | dashboard | See section 4 |
 | `PAYSTACK_SECRET_KEY` | dashboard | Optional. Looks up bank account names |
@@ -139,7 +132,7 @@ Then open http://localhost:10000/up.
 | Symptom | Likely cause |
 |---|---|
 | Deploy exits with "APP_KEY is not set" | Add `APP_KEY` in Environment |
-| `could not translate host name` | Web service and database are in different regions. Use the Blueprint (both in frankfurt) |
+| Database connection times out | The RDS security group doesn't allow Render's outbound IPs yet (`DATABASE-AWS.md`, part C) |
 | Browser shows a CORS error | `CORS_ALLOWED_ORIGINS` must match the frontend origin exactly: https, no trailing slash |
 | Images or documents vanish after a restart | Free plan, no disk (section 5) |
 | No emails arrive | Section 4. SMTP is blocked on the free plan |
