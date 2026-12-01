@@ -4,7 +4,7 @@
 // Set CORS_ALLOWED_ORIGINS to your real frontend domain(s) in production, comma separated.
 return [
 
-    'paths' => ['api/*'],
+    'paths' => ['api/*', 'sanctum/csrf-cookie'],
 
     'allowed_methods' => ['*'],
 

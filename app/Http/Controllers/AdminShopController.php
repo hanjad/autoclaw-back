@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\ShopReviewed;
 use App\Models\Shop;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use App\Http\Resources\ShopResource;
@@ -154,9 +156,29 @@ class AdminShopController extends Controller
             'decision' => $decision,
         ]);
 
-        return (new ShopResource($shop->load('vendor:id,firstname,surname,email,phone')->loadCount('products')))
+        $shop->load('vendor:id,firstname,surname,email,phone')->loadCount('products');
+
+        $this->notifyVendor($shop, $decision);
+
+        return (new ShopResource($shop))
             ->additional(['message' => 'Shop ' . $shop->verification_status . '.'])
             ->response();
+    }
+
+    // Email the vendor the result. A mail problem must never undo or hide the review itself.
+    private function notifyVendor(Shop $shop, string $decision): void
+    {
+        $email = $shop->vendor?->email;
+
+        if (!$email) {
+            return;
+        }
+
+        try {
+            Mail::to($email)->send(new ShopReviewed($shop, $decision, $shop->rejection_reason));
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     private function apply(Shop $shop, string $status, bool $verified, ?string $reason): void
