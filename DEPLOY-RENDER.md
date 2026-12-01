@@ -132,7 +132,7 @@ Then open http://localhost:10000/up.
 | Symptom | Likely cause |
 |---|---|
 | Deploy exits with "APP_KEY is not set" | Add `APP_KEY` in Environment |
-| Database connection times out | The RDS security group doesn't allow Render's outbound IPs yet (`DATABASE-AWS.md`, part C) |
+| Database connection times out | The RDS security group doesn't allow Render's outbound IPs yet (`DATABASE-AWS.md`, section 2) |
 | Browser shows a CORS error | `CORS_ALLOWED_ORIGINS` must match the frontend origin exactly: https, no trailing slash |
 | Images or documents vanish after a restart | Free plan, no disk (section 5) |
 | No emails arrive | Section 4. SMTP is blocked on the free plan |
