@@ -79,6 +79,8 @@ it('updates verification and reviewer audit fields for allowed decisions', funct
         'verified_by' => $before === Shop::APPROVED ? $admin->id : null,
         'verified_at' => $before === Shop::APPROVED ? now()->subDay() : null,
         'rejection_reason' => $before === Shop::SUSPENDED ? 'Previous suspension.' : null,
+        // A shop can only be approved or reinstated if it was actually submitted
+        'submitted_at' => in_array($before, [Shop::PENDING, Shop::SUSPENDED], true) ? now()->subDay() : null,
     ]);
     $reason = 'Documents require correction.';
     $payload = $approved ? ['decision' => $decision] : ['decision' => $decision, 'reason' => $reason];

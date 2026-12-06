@@ -1,5 +1,39 @@
 # Setting up email with Resend
 
+## No domain? Use Brevo over port 2525 (no package, no DNS)
+
+Resend (below) needs a domain whose DNS you can edit. If you don't have one yet, **Brevo** works without a domain: you verify a
+single sender address by email. It uses plain SMTP on port **2525**. Render's free plan blocks ports 25, 465 and 587, but not 2525,
+and Laravel already supports SMTP, so nothing has to be installed.
+
+1. Sign up at brevo.com (the free plan allows 300 emails a day; check their pricing page).
+2. **Senders, Add a sender**: name `Autoclaw`, and an email address you own, for example your Gmail. Brevo emails you a 6-digit
+   code; enter it. Brevo will warn that your domain isn't authenticated. That is expected without a domain.
+3. **SMTP & API, SMTP tab**: copy the **SMTP login** (it looks like `abc123@smtp-brevo.com`) and click **Generate a new SMTP key**.
+   The key is your SMTP password. The login is not the sender address.
+4. Set these in your local `.env`, then run `php artisan config:clear`:
+
+       MAIL_MAILER=smtp
+       MAIL_SCHEME=smtp
+       MAIL_HOST=smtp-relay.brevo.com
+       MAIL_PORT=2525
+       MAIL_USERNAME=abc123@smtp-brevo.com
+       MAIL_PASSWORD=your-smtp-key
+       MAIL_FROM_ADDRESS="the-sender-you-verified@gmail.com"
+       MAIL_FROM_NAME="Autoclaw"
+
+5. Test: `php artisan mail:test you@gmail.com`. If your home network blocks port 2525, skip this and test on Render instead.
+6. Put the same variables in Render's **Environment** tab (and set `FRONTEND_URL` to your real site). Saving redeploys.
+
+What to expect:
+- Mail "from" a Gmail address often lands in spam, because the sending server isn't the one Gmail's own records name. Fine for testing and a
+  soft launch; not good enough for launch.
+- New Brevo accounts are sometimes reviewed before sending is allowed. If you get an "SMTP account not activated" style error,
+  Brevo's support has to switch it on.
+- For launch, buy a domain you control, authenticate it in Brevo (or use Resend), and send from `no-reply@yourdomain`.
+
+---
+
 Render's free plan blocks SMTP, so the app sends mail through Resend's HTTPS API. Laravel already supports it.
 
 Emails the app sends: the **verification code** (registration and resend), the **admin invite**, and the **shop review result**
