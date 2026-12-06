@@ -1,7 +1,7 @@
 <?php
 
-test('the application returns a successful response', function () {
-    $response = $this->get('/');
+test('the API root sends visitors to the frontend', function () {
+    config(['app.frontend_url' => 'https://shop.example.com']);
 
-    $response->assertStatus(200);
+    $this->get('/')->assertRedirect('https://shop.example.com');
 });
