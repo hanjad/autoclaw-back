@@ -18,7 +18,11 @@
 </head>
 <body>
     <h1>Admin Invitation</h1>
-    <p>{{ $inviter->firstname }} {{ $inviter->surname }} has invited you to join Autoclaw as an admin.</p>
+    @if ($existing ?? false)
+        <p>{{ $inviter->firstname }} {{ $inviter->surname }} has invited you to become an admin on your existing Autoclaw account. Open the link and confirm with your current password.</p>
+    @else
+        <p>{{ $inviter->firstname }} {{ $inviter->surname }} has invited you to join Autoclaw as an admin.</p>
+    @endif
     <a href="{{ $url }}" id="accept-invite">Accept Invitation</a>
     <p>This link will expire in {{ $hours }} hours and can only be used once.</p>
     <p>or copy and paste the following link into your browser:</p>

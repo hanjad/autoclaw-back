@@ -42,6 +42,9 @@ return [
     // Used server-side only: resolves bank account names during shop verification (free endpoint).
     'paystack' => [
         'secret' => env('PAYSTACK_SECRET_KEY'),
+        // Only if Paystack shows a separate webhook signing secret; otherwise the secret key above is used
+        'webhook_secret' => env('PAYSTACK_WEBHOOK_SECRET'),
+        'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
     ],
 
 ];
