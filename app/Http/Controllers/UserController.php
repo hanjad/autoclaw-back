@@ -86,6 +86,7 @@ class UserController extends Controller
         }
     }
 
+    
     // Verify a user's email
     public function verifyEmail(Request $request)
     {
@@ -225,8 +226,22 @@ class UserController extends Controller
                 ], 429);
             }
 
-            $user = User::where("email", $request->input('email'))->first();
-            if (!$user || !Hash::check($request->input('password'), $user->password)) {
+            $authenticated = DB::transaction(function () use ($request) {
+                $user = User::where('email', $request->input('email'))
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$user || !Hash::check($request->input('password'), $user->password)) {
+                    return null;
+                }
+
+                $user->tokens()->delete();
+                $token = $user->createToken('user_token')->plainTextToken;
+
+                return [$user, $token];
+            });
+
+            if (!$authenticated) {
                 RateLimiter::hit($throttleKey, 60); // Increment the login attempts for this key, with a decay time of 60 seconds
                 return response()->json([
                     'message' => 'Invalid email or password.',
@@ -240,11 +255,7 @@ class UserController extends Controller
             // Clear the login attempts on successful login
             RateLimiter::clear($throttleKey);
 
-            // delete existing tokens for the user
-            $user->tokens()->delete();
-
-            // create a new token for the user
-            $token = $user->createToken('user_token')->plainTextToken;
+            [$user, $token] = $authenticated;
 
             return response()->json([
                 'message' => 'Login successful.',
