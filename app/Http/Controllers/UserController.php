@@ -86,6 +86,7 @@ class UserController extends Controller
         }
     }
 
+    
     // Verify a user's email
     public function verifyEmail(Request $request)
     {

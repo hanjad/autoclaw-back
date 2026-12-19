@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Support\ClientIp;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -49,5 +50,9 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(1)->by('resend:' . strtolower((string) $request->input('email'))),
             Limit::perHour(10)->by('resend-ip:' . ClientIp::from($request)),
         ]);
+
+        ResetPassword::createUrlUsing(function (object $user, string $token) {
+            return config('app.frontend_url') . '/reset-password?token=' . $token . '&email=' . urlencode($user->getEmailForPasswordReset());
+        });
     }
 }

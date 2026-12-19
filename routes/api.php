@@ -7,6 +7,13 @@ use App\Http\Controllers\AdminShopController;
 use App\Http\Controllers\VendorShopController;
 use App\Http\Controllers\AdminInviteController;
 use App\Http\Controllers\ProductDiscountController;
+use App\Http\Controllers\ResetPasswordController;
+
+Route::post('/forgot-password', [ResetPasswordController::class, 'sendResetLink'])
+    ->middleware('throttle:5,1');
+
+Route::post('/reset-password', [ResetPasswordController::class, 'resetPassword'])
+    ->middleware('throttle:5,1');
 
 // Auth (rate limiters are defined in AppServiceProvider; login limits itself in UserController)
 Route::post('/register', [UserController::class, 'store'])->middleware('throttle:register');
