@@ -3,11 +3,11 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Validation\Rules\Password as PasswordRule;
+use App\Models\User;
 
 class ResetPasswordController extends Controller
 {
@@ -17,13 +17,17 @@ class ResetPasswordController extends Controller
             'email' => ['required', 'email'],
         ]);
 
-        // Always return a generic success message even if the email doesn't exist
-        // to prevent user enumeration attacks.
-        Password::sendResetLink($request->only('email'));
+        if (config('mail.default') === 'log') {
+            return $this->resetLinkResponse();
+        }
 
-        return response()->json([
-            'message' => 'If an account exists with that email, a password reset link has been sent.',
-        ], 200);
+        try {
+            Password::sendResetLink($request->only('email'));
+        } catch (\Throwable $exception) {
+            report($exception);
+        }
+
+        return $this->resetLinkResponse();
     }
 
     public function resetPassword(Request $request)
@@ -31,19 +35,21 @@ class ResetPasswordController extends Controller
         $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', PasswordRule::defaults()],
+            'password' => ['required', 'confirmed', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[@$!%*?&])[A-Za-z\\d@$!%*?&]{8,}$/'],
         ]);
 
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user, $password) {
-                $user->forceFill([
-                    'password' => Hash::make($password),
-                    'remember_token' => Str::random(60),
-                ])->save();
+                DB::transaction(function () use ($user, $password) {
+                    $lockedUser = User::query()->lockForUpdate()->findOrFail($user->getKey());
+                    $lockedUser->forceFill([
+                        'password' => $password,
+                        'remember_token' => Str::random(60),
+                    ])->save();
 
-                // Revoke all active Sanctum tokens for security
-                $user->tokens()->delete();
+                    $lockedUser->tokens()->delete();
+                });
 
                 event(new PasswordReset($user));
             }
@@ -51,12 +57,19 @@ class ResetPasswordController extends Controller
 
         if ($status !== Password::PASSWORD_RESET) {
             return response()->json([
-                'message' => __($status),
+                'message' => 'Unable to reset password. Check the email and token, then try again.',
             ], 422);
         }
 
         return response()->json([
             'message' => 'Your password has been reset successfully.',
+        ], 200);
+    }
+
+    private function resetLinkResponse()
+    {
+        return response()->json([
+            'message' => 'If an account exists with that email, a password reset link has been sent.',
         ], 200);
     }
 }

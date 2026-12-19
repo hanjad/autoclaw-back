@@ -10,10 +10,10 @@ use App\Http\Controllers\ProductDiscountController;
 use App\Http\Controllers\ResetPasswordController;
 
 Route::post('/forgot-password', [ResetPasswordController::class, 'sendResetLink'])
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:forgot-password');
 
 Route::post('/reset-password', [ResetPasswordController::class, 'resetPassword'])
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:reset-password');
 
 // Auth (rate limiters are defined in AppServiceProvider; login limits itself in UserController)
 Route::post('/register', [UserController::class, 'store'])->middleware('throttle:register');

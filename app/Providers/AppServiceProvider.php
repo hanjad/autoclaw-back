@@ -51,6 +51,14 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(10)->by('resend-ip:' . ClientIp::from($request)),
         ]);
 
+        RateLimiter::for('forgot-password', fn (Request $request) =>
+            Limit::perMinute(5)->by('forgot-password:' . ClientIp::from($request))
+        );
+
+        RateLimiter::for('reset-password', fn (Request $request) =>
+            Limit::perMinute(5)->by('reset-password:' . ClientIp::from($request))
+        );
+
         ResetPassword::createUrlUsing(function (object $user, string $token) {
             return config('app.frontend_url') . '/reset-password?token=' . $token . '&email=' . urlencode($user->getEmailForPasswordReset());
         });
