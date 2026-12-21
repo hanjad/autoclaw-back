@@ -39,7 +39,8 @@ class VendorShopController extends Controller
         $user = $request->user();
 
         $shop = DB::transaction(function () use ($request, $user) {
-            User::query()->lockForUpdate()->findOrFail($user->id);
+            $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
+            if ($lockedUser->role !== 'vendor') return response()->json(['message' => 'Forbidden'], 403);
 
             if (Shop::where('vendor_id', $user->id)->count() >= config('marketplace.max_shops_per_vendor')) {
                 return response()->json(['message' => 'You already have a shop.'], 422);

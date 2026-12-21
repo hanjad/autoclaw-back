@@ -44,7 +44,7 @@ it('filters the admin review queue by status and vendor name and paginates oldes
 
 it('streams available private documents without caching and records the admin view', function () {
     config(['marketplace.private_disk' => 'local']);
-    Storage::fake('local');
+    Storage::fake(config('marketplace.private_disk'));
     Log::spy();
     $admin = User::factory()->create(['role' => 'admin']);
     Sanctum::actingAs($admin);
@@ -52,7 +52,7 @@ it('streams available private documents without caching and records the admin vi
         'id_document' => 'kyc/id.pdf',
         'selfie' => 'kyc/missing.jpg',
     ]);
-    Storage::disk('local')->put('kyc/id.pdf', 'synthetic document');
+    Storage::disk(config('marketplace.private_disk'))->put('kyc/id.pdf', 'synthetic document');
 
     $url = "/api/admin/shops/{$shop->id}/documents";
     $response = $this->getJson("$url/id_document")->assertOk()->assertStreamed();

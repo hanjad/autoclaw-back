@@ -40,7 +40,7 @@ class ProductResource extends JsonResource
                 'ends_at' => $this->discount_ends_at,
                 'status' => $status,
             ] : null,
-            'stock' => $this->stock,
+            'stock' => max(0, $this->stock - (int) $this->reserved_stock),
             'desc' => $this->description,
             'merchant' => $this->shop?->name,
             'verified' => (bool) $this->shop?->is_verified,

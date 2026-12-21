@@ -3,6 +3,10 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\ProductController;
+use App\Http\Controllers\CheckoutController;
+use App\Http\Controllers\OrderController;
+use App\Http\Controllers\VendorOrderController;
+use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\AdminShopController;
 use App\Http\Controllers\VendorShopController;
 use App\Http\Controllers\AdminInviteController;
@@ -21,6 +25,17 @@ Route::post('/verify', [UserController::class, 'verifyEmail'])->middleware('thro
 Route::post('/login', [UserController::class, 'login']);
 Route::post('/resend-verification', [UserController::class, 'resendVerificationEmail'])->middleware('throttle:resend');
 Route::post('/logout', [UserController::class, 'logout'])->middleware('auth:sanctum');
+
+// Paystack tells us when a payment succeeds (verified by signature, no login)
+Route::post('/webhooks/paystack', [PaystackWebhookController::class, 'handle'])->middleware('throttle:120,1');
+
+// Buying: any signed-in user, vendors and admins included
+Route::middleware('auth:sanctum')->group(function () {
+    Route::post('/checkout', [CheckoutController::class, 'store'])->middleware('throttle:20,1');
+    Route::get('/orders', [OrderController::class, 'index']);
+    Route::get('/orders/{reference}', [OrderController::class, 'show']);
+    Route::post('/orders/{reference}/verify', [OrderController::class, 'verify'])->middleware('throttle:30,1');
+});
 
 // Public: browse the catalogue
 Route::prefix('products')->group(function () {
@@ -55,6 +70,7 @@ Route::middleware(['auth:sanctum', 'user.role:vendor'])->prefix('vendor')->group
     Route::put('/shop', [VendorShopController::class, 'update']);          // POST with _method=PUT when uploading a logo
     Route::post('/shop/verification', [VendorShopController::class, 'submitVerification'])->middleware('throttle:10,60');
     Route::get('/banks', [VendorShopController::class, 'banks']);
+    Route::get('/orders', [VendorOrderController::class, 'index']);
 });
 
 // Admin only
