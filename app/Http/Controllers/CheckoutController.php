@@ -88,7 +88,7 @@ class CheckoutController extends Controller
                 $lines[] = [$product, $quantity, $unitPrice];
             }
 
-            if ($subtotal < 5000) {
+            if ($subtotal < 50) {
                 throw ValidationException::withMessages(['items' => ['The order total must be at least NGN 50 to use Paystack. Add items or quantities to continue.']]);
             }
 

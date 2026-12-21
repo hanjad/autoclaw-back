@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
@@ -14,6 +15,9 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     config([
         'services.paystack.secret' => 'sk_test_secret',
+        'services.paystack.test_secret' => 'sk_test_secret',
+        'services.paystack.test_webhook_secret' => null,
+        'services.paystack.live_webhook_secret' => null,
         'services.paystack.checkout_enabled' => true,
         'services.paystack.active_mode' => 'test',
         'services.paystack.webhook_secret' => null,
@@ -198,6 +202,29 @@ it('rejects Paystack checkouts below its NGN 50 minimum before reserving stock',
         ->and($product->fresh()->reserved_stock)->toBe(0);
 });
 
+it('accepts a checkout total of exactly NGN 50', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $product = sellerProduct(['initial_price' => 50, 'stock' => 1]);
+
+    $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))
+        ->assertCreated();
+
+    expect(Order::count())->toBe(1)
+        ->and($product->fresh()->reserved_stock)->toBe(1);
+});
+
+it('rejects a checkout total of NGN 49', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $product = sellerProduct(['initial_price' => 49, 'stock' => 1]);
+
+    $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('items');
+
+    expect(Order::count())->toBe(0)
+        ->and($product->fresh()->reserved_stock)->toBe(0);
+});
+
 it('marks the order paid when Paystack confirms the right amount', function () {
     $buyer = User::factory()->create();
     Sanctum::actingAs($buyer);
@@ -338,6 +365,7 @@ it('verifies a payment made against a retired reference from the buyer return ro
 });
 
 it('flags a second successful payment reference for refund without consuming stock twice', function () {
+    Log::spy();
     Sanctum::actingAs(User::factory()->create());
     $product = sellerProduct(['stock' => 2]);
     $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))->assertCreated();
@@ -352,6 +380,42 @@ it('flags a second successful payment reference for refund without consuming sto
         ->and($order->fresh()->status)->toBe(Order::PAID)
         ->and($order->fresh()->duplicate_payment_references)->toContain($secondReference)
         ->and($product->fresh()->stock)->toBe(1);
+
+    Log::shouldHaveReceived('critical')->once()->with('Duplicate successful Paystack payment requires refund.', \Mockery::on(
+        fn ($context) => $context['order_id'] === $order->id
+            && $context['duplicate_payment_reference'] === $secondReference
+    ));
+});
+
+it('accepts an old order webhook signed with its mode key after the shared secret changes', function () {
+    config([
+        'services.paystack.live_secret' => 'sk_live_old_mode',
+        'services.paystack.webhook_secret' => 'shared_new_mode_secret',
+    ]);
+    $order = Order::forceCreate([
+        'reference' => 'ACL-old-live-order',
+        'user_id' => User::factory()->create()->id,
+        'status' => Order::PENDING_PAYMENT,
+        'subtotal' => 15000,
+        'total' => 15000,
+        'currency' => 'NGN',
+        'paystack_mode' => 'live',
+        'shipping_name' => 'Ada Obi',
+        'shipping_phone' => '08031234567',
+        'shipping_address' => '5 Allen Avenue',
+        'shipping_city' => 'Ikeja',
+        'shipping_state' => 'Lagos',
+        'expires_at' => now()->addMinutes(30),
+    ]);
+    $body = json_encode(['event' => 'charge.success', 'data' => paystackPaid($order)]);
+    $signature = hash_hmac('sha512', $body, 'sk_live_old_mode');
+
+    $this->call('POST', '/api/webhooks/paystack', [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_X_PAYSTACK_SIGNATURE' => $signature,
+    ], $body)->assertOk();
+
+    expect($order->fresh()->status)->toBe(Order::PAID);
 });
 
 it('acknowledges signed Paystack events that do not belong to an order', function () {

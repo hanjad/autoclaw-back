@@ -97,10 +97,22 @@ verification codes and invite links appear in Render's **Logs** tab, so you can 
 
 Product images, shop logos and **verification documents** live in `storage/app`. In `render.yaml` uncomment the `disk:`
 block (mount path `/var/www/html/storage/app`) and redeploy. A service with a disk runs as a single instance, which is
-fine for now. Later you can move files to object storage: first run `composer require league/flysystem-aws-s3-v3 "^3.0"` and commit
-`composer.json` and `composer.lock` (without it the app crashes as soon as an S3 disk is used), then set `PUBLIC_DISK` and
-`PRIVATE_DISK` to disks defined in `config/filesystems.php`. Use two separate buckets, because verification documents must
-never be public.
+fine for now. For S3, set `PUBLIC_DISK=s3_public` and `PRIVATE_DISK=s3_private` only after copying existing files and checking
+that the paths recorded in the database exist on the destination disks. For example, from a host with the current local
+storage mounted and AWS CLI configured:
+
+    aws s3 sync storage/app/public s3://YOUR_PUBLIC_BUCKET
+    aws s3 sync storage/app/private s3://YOUR_PRIVATE_BUCKET
+
+Keep the relative paths unchanged, compare source and destination object counts, and verify sample product images and
+admin-only verification document views before switching the selectors. Keep separate buckets; verification documents must
+never be public. The S3 disks send `bucket-owner-full-control` so uploads work with S3 Object Ownership set to Bucket owner
+enforced. Keep the local copies until the S3 cutover is verified.
+
+Order reservations also change how product stock is stored and edited. After deploying this version with reservation
+columns in use, do not route catalogue traffic back to an older API: it displays held units as available and can overwrite
+reserved inventory. A rollback must use a release that understands `reserved_stock`, or keep catalogue traffic stopped
+until a compatible release is restored.
 
 ## 6. Environment variables
 

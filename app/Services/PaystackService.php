@@ -34,8 +34,25 @@ class PaystackService
         return (array) $response->json('data');
     }
     public function validOrderSignature(string $payload, ?string $signature, string $mode): bool {
-        $secret = config("services.paystack.{$mode}_webhook_secret") ?: config('services.paystack.webhook_secret') ?: $this->secretFor($mode);
-        return $secret && $signature && hash_equals(hash_hmac('sha512', $payload, $secret), $signature);
+        if (!$signature) {
+            return false;
+        }
+
+        // A shared secret may belong to the currently active Paystack mode. Still check
+        // the originating mode's API key so switching modes does not strand old callbacks.
+        $secrets = array_unique(array_filter([
+            config("services.paystack.{$mode}_webhook_secret"),
+            config('services.paystack.webhook_secret'),
+            $this->secretFor($mode),
+        ]));
+
+        foreach ($secrets as $secret) {
+            if (is_string($secret) && hash_equals(hash_hmac('sha512', $payload, $secret), $signature)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     // Start a payment. $amountKobo is naira x 100. Returns Paystack's data, including authorization_url.

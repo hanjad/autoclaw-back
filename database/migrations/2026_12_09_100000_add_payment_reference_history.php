@@ -25,10 +25,9 @@ return new class extends Migration
             });
         }
 
-        // Existing rows predate mode tracking. Record the integration mode in effect at rollout
-        // so pending legacy orders continue to verify with their originating credentials.
-        $mode = config('services.paystack.active_mode') === 'live' ? 'live' : 'test';
-        DB::table('orders')->whereNull('paystack_mode')->update(['paystack_mode' => $mode]);
+        // Existing rows predate mode tracking. The current active mode cannot prove which
+        // Paystack account originated a legacy reference, so keep it null for explicit
+        // reconciliation rather than permanently assigning potentially incorrect credentials.
     }
 
     public function down(): void

@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 class Order extends Model
@@ -165,6 +166,14 @@ class Order extends Model
                 $duplicates[] = $paymentReference;
                 $order->duplicate_payment_references = array_values(array_unique($duplicates));
                 $order->save();
+
+                Log::critical('Duplicate successful Paystack payment requires refund.', [
+                    'order_id' => $order->id,
+                    'order_reference' => $order->reference,
+                    'paid_reference' => $order->paid_reference,
+                    'duplicate_payment_reference' => $paymentReference,
+                    'paystack_mode' => $order->paystack_mode,
+                ]);
 
                 return 'needs_refund';
             }

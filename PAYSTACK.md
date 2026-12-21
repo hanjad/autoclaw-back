@@ -27,7 +27,14 @@
 
 ### Deploying the order migrations to an existing checkout database
 
-If the database already contains orders from the earlier checkout implementation, keep `PAYSTACK_ACTIVE_MODE` set to the mode those orders used and keep that mode's Paystack key configured. The migrations convert pending stock holds and record the active mode for legacy orders that have no mode saved. Stop the old API and scheduler workers while the reservation backfill runs so they cannot cancel or change orders during conversion, then deploy the new code and let Render run migrations before starting the new workers. Confirm the new migrations show as **Ran** before enabling checkout. If order tables have never been deployed and there is no order ledger yet, there are no legacy orders to drain.
+If the database already contains orders from the earlier checkout implementation, use this sequence:
+
+1. Keep the Paystack keys for any legacy modes configured. The migration leaves `paystack_mode` null on legacy orders because it cannot discover which Paystack account created an individual reference. Buyers will receive an operator-reconciliation response when trying to verify one of these orders; reconcile it against the originating Paystack account and record the verified outcome before relying on automated verification. New orders save their mode at checkout.
+2. Stop or scale to zero every old API/web process and every scheduler/worker process that can create, cancel, expire, or process payments for orders. This includes webhook handling. Keep them stopped for the full migration; stopping only the scheduler does not prevent a buyer request or Paystack webhook from changing an order during the backfill.
+3. Deploy the new code and let Render run migrations while those old writers remain stopped. Do not enable the new API or scheduler until migration completion.
+4. Confirm both new order migrations show as **Ran**, then start the new API and scheduler/workers and enable checkout.
+
+If order tables have never been deployed and there is no order ledger yet, there are no legacy orders to drain and this maintenance sequence is unnecessary.
 
 ## Try it
 Register a buyer, put another seller's product in the cart, press Checkout, fill in the delivery details and pay with Paystack's test card
