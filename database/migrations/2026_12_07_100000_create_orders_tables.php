@@ -14,8 +14,8 @@ return new class extends Migration
             $table->foreignId('user_id')->constrained('users')->restrictOnDelete();
             // pending_payment | paid | cancelled | needs_refund (paid, but the items sold out meanwhile)
             $table->string('status', 20)->default('pending_payment')->index();
-            $table->unsignedInteger('subtotal');
-            $table->unsignedInteger('total');
+            $table->unsignedBigInteger('subtotal');
+            $table->unsignedBigInteger('total');
             $table->string('currency', 3)->default('NGN');
 
             $table->string('shipping_name');
@@ -41,9 +41,9 @@ return new class extends Migration
             // What the buyer saw at the time of purchase, kept even if the product changes later
             $table->string('product_name');
             $table->string('brand')->nullable();
-            $table->unsignedInteger('unit_price');
+            $table->unsignedBigInteger('unit_price');
             $table->unsignedInteger('quantity');
-            $table->unsignedInteger('line_total');
+            $table->unsignedBigInteger('line_total');
 
             $table->string('fulfillment_status', 20)->default('pending'); // pending | shipped | delivered
             $table->timestamps();
@@ -54,7 +54,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('order_items');
-        Schema::dropIfExists('orders');
+        throw new \LogicException('Order tables are a payment ledger and cannot be rolled back. Deploy a forward migration instead.');
     }
 };

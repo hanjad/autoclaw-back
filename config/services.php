@@ -45,6 +45,12 @@ return [
         // Only if Paystack shows a separate webhook signing secret; otherwise the secret key above is used
         'webhook_secret' => env('PAYSTACK_WEBHOOK_SECRET'),
         'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
+        'checkout_enabled' => env('PAYSTACK_CHECKOUT_ENABLED', false),
+        'active_mode' => env('PAYSTACK_ACTIVE_MODE', 'test'),
+        'test_secret' => env('PAYSTACK_TEST_SECRET_KEY'),
+        'live_secret' => env('PAYSTACK_LIVE_SECRET_KEY'),
+        'test_webhook_secret' => env('PAYSTACK_TEST_WEBHOOK_SECRET'),
+        'live_webhook_secret' => env('PAYSTACK_LIVE_WEBHOOK_SECRET'),
     ],
 
 ];

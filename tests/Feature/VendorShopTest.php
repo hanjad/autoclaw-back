@@ -18,8 +18,8 @@ beforeEach(function () {
         'marketplace.private_disk' => 'local',
         'marketplace.public_disk' => 'public',
     ]);
-    Storage::fake('local');
-    Storage::fake('public');
+    Storage::fake(config('marketplace.private_disk'));
+    Storage::fake(config('marketplace.public_disk'));
     $this->vendor = User::factory()->create(['role' => 'vendor', 'firstname' => 'Ada', 'surname' => 'Okafor']);
     Sanctum::actingAs($this->vendor);
 
@@ -93,7 +93,7 @@ it('limits identity edits according to verification status while allowing profil
 ]);
 
 it('replaces a logo on the public disk without writing it to private storage', function () {
-    Storage::disk('public')->put('shop_logos/old.jpg', 'previous');
+    Storage::disk(config('marketplace.public_disk'))->put('shop_logos/old.jpg', 'previous');
     $shop = $this->createShop($this->vendor, ['logo' => 'shop_logos/old.jpg']);
 
     $response = $this->post('/api/vendor/shop', [
@@ -102,9 +102,9 @@ it('replaces a logo on the public disk without writing it to private storage', f
     ])->assertOk();
     $path = $shop->fresh()->logo;
 
-    Storage::disk('public')->assertExists($path);
-    Storage::disk('public')->assertMissing('shop_logos/old.jpg');
-    Storage::disk('local')->assertMissing($path);
+    Storage::disk(config('marketplace.public_disk'))->assertExists($path);
+    Storage::disk(config('marketplace.public_disk'))->assertMissing('shop_logos/old.jpg');
+    Storage::disk(config('marketplace.private_disk'))->assertMissing($path);
     $response->assertJsonPath('data.logo_url', asset("storage/$path"));
 });
 
@@ -154,7 +154,7 @@ it('rejects unknown banks and accounts without saving any KYC', function (bool $
         ['bank_code' => $knownBank ? '044' : '000'],
     ))->assertUnprocessable()->assertJsonValidationErrors($error);
 
-    expect(Storage::disk('local')->allFiles())->toBe([])
+    expect(Storage::disk(config('marketplace.private_disk'))->allFiles())->toBe([])
         ->and($shop->fresh()->verification_status)->toBe(Shop::UNSUBMITTED)
         ->and($shop->fresh()->account_number)->toBeNull();
 })->with([
@@ -186,8 +186,8 @@ it('queues review with private documents, an encrypted account number and a mask
 
     $shop->refresh();
     foreach (['id_document', 'selfie', 'address_proof', 'cac_certificate'] as $field) {
-        Storage::disk('local')->assertExists($shop->{$field});
-        Storage::disk('public')->assertMissing($shop->{$field});
+        Storage::disk(config('marketplace.private_disk'))->assertExists($shop->{$field});
+        Storage::disk(config('marketplace.public_disk'))->assertMissing($shop->{$field});
         $response->assertJsonPath("data.kyc.has_$field", true)
             ->assertJsonMissingPath("data.kyc.$field")
             ->assertJsonMissingPath("data.$field");
@@ -207,7 +207,7 @@ it('reuses existing documents after rejection and distinguishes a mismatch from 
         'address_proof' => 'kyc/proof.pdf',
     ]);
     foreach ([$shop->id_document, $shop->selfie, $shop->address_proof] as $path) {
-        Storage::disk('local')->put($path, 'previous upload');
+        Storage::disk(config('marketplace.private_disk'))->put($path, 'previous upload');
     }
     $banks = $this->mock(BankService::class);
     $banks->shouldReceive('banks')->once()->andReturn([['code' => '044', 'name' => 'Access Bank']]);
@@ -220,7 +220,7 @@ it('reuses existing documents after rejection and distinguishes a mismatch from 
         ->assertJsonPath('data.kyc.bank_name_match', $match);
 
     expect($shop->fresh()->id_document)->toBe('kyc/id.pdf')
-        ->and(Storage::disk('local')->allFiles())->toHaveCount(3);
+        ->and(Storage::disk(config('marketplace.private_disk'))->allFiles())->toHaveCount(3);
 })->with([
     'provider unavailable' => ['unavailable', null, null],
     'holder does not match' => ['verified', 'Chika Nwosu', false],

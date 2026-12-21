@@ -162,7 +162,8 @@ class ProductController extends Controller
             $product->category = $request->input('category');
             $product->description = $request->input('description');
             $product->initial_price = $request->input('initial_price');
-            $product->stock = $request->input('stock');
+            $product->stock = (int) $request->input('stock');
+            $product->reserved_stock = 0;
             $product->image = $image;
             $product->save();
 
@@ -225,10 +226,16 @@ class ProductController extends Controller
         try {
             $oldImage = null;
 
+            $product = Product::with('shop')->whereKey($id)->lockForUpdate()->firstOrFail();
+            if (!$product->canBeManagedBy($request->user())) {
+                DB::rollBack();
+                return response()->json(['message' => 'Forbidden'], 403);
+            }
             $product->fill($request->only([
                 'name', 'brand', 'category', 'description',
-                'initial_price', 'stock',
+                'initial_price',
             ]));
+            if ($request->has('stock')) $product->stock = (int) $request->input('stock') + (int) $product->reserved_stock;
 
             if ($request->hasFile('image')) {
                 $oldImage = $product->image;

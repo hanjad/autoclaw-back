@@ -14,16 +14,18 @@ uses(RefreshDatabase::class);
 beforeEach(function () {
     config([
         'services.paystack.secret' => 'sk_test_secret',
+        'services.paystack.checkout_enabled' => true,
+        'services.paystack.active_mode' => 'test',
         'services.paystack.webhook_secret' => null,
         'app.frontend_url' => 'https://shop.example.com',
     ]);
 
-    Http::fake([
-        'api.paystack.co/transaction/initialize' => Http::response([
+    Http::fake(['api.paystack.co/transaction/initialize' => function ($request) {
+        return Http::response([
             'status' => true,
-            'data' => ['authorization_url' => 'https://checkout.paystack.com/abc123', 'access_code' => 'abc123', 'reference' => 'x'],
-        ]),
-    ]);
+            'data' => ['authorization_url' => 'https://checkout.paystack.com/abc123', 'access_code' => 'abc123', 'reference' => $request['reference']],
+        ]);
+    }]);
 });
 
 function sellerProduct(array $product = [], array $shop = []): Product
@@ -83,7 +85,8 @@ it('creates a pending order, reserves the stock and returns the Paystack page', 
         ->assertJsonPath('data.status', 'pending_payment')
         ->assertJsonPath('data.total', 30000);
 
-    expect($product->fresh()->stock)->toBe(3);
+    expect($product->fresh()->stock)->toBe(5)
+        ->and($product->fresh()->reserved_stock)->toBe(2);
 
     $order = Order::first();
     expect($order->user_id)->toBe($buyer->id)->and($order->items)->toHaveCount(1);
@@ -93,6 +96,29 @@ it('creates a pending order, reserves the stock and returns the Paystack page', 
         && $request['email'] === $buyer->email
         && $request['reference'] === $order->reference
         && $request['callback_url'] === 'https://shop.example.com/checkout/complete');
+});
+
+it('does not attach or return a stale payment URL when the order reference changes during initialization', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $product = sellerProduct();
+    Http::swap(new Factory());
+    Http::fake(['api.paystack.co/transaction/initialize' => function ($request) {
+        Order::firstOrFail()->renewPendingPaymentReference();
+
+        return Http::response([
+            'status' => true,
+            'data' => ['authorization_url' => 'https://checkout.paystack.com/obsolete', 'access_code' => 'obsolete', 'reference' => $request['reference']],
+        ]);
+    }]);
+
+    $response = $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))
+        ->assertStatus(202)
+        ->assertJsonMissingPath('authorization_url');
+    $order = Order::firstOrFail();
+
+    expect($response->json('reference'))->toBe($order->reference)
+        ->and($order->payment_url)->toBeNull()
+        ->and($product->fresh()->reserved_stock)->toBe(1);
 });
 
 it('charges the real discounted price, not a price from the browser', function () {
@@ -155,7 +181,21 @@ it('cancels the order and puts the stock back if Paystack cannot start the payme
     $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 2]]))
         ->assertStatus(502);
 
-    expect($product->fresh()->stock)->toBe(5)->and(Order::first()->status)->toBe(Order::CANCELLED);
+    expect($product->fresh()->stock)->toBe(5)
+        ->and($product->fresh()->reserved_stock)->toBe(0)
+        ->and(Order::first()->status)->toBe(Order::CANCELLED);
+});
+
+it('rejects Paystack checkouts below its NGN 50 minimum before reserving stock', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $product = sellerProduct(['initial_price' => 10, 'stock' => 3]);
+
+    $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('items');
+
+    expect(Order::count())->toBe(0)
+        ->and($product->fresh()->reserved_stock)->toBe(0);
 });
 
 it('marks the order paid when Paystack confirms the right amount', function () {
@@ -175,7 +215,7 @@ it('marks the order paid when Paystack confirms the right amount', function () {
     expect($order->fresh()->paid_at)->not->toBeNull()->and($product->fresh()->stock)->toBe(4);
 });
 
-it('keeps the order unpaid when the amount does not match or the payment did not succeed', function () {
+it('keeps amount mismatches pending and cancels terminal unpaid payment attempts', function () {
     Sanctum::actingAs(User::factory()->create());
     $product = sellerProduct();
     $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]));
@@ -187,10 +227,49 @@ it('keeps the order unpaid when the amount does not match or the payment did not
     ]);
 
     $this->postJson("/api/orders/{$order->reference}/verify")->assertOk()->assertJsonPath('data.status', 'pending_payment');
-    $this->postJson("/api/orders/{$order->reference}/verify")->assertOk()->assertJsonPath('data.status', 'pending_payment');
+    $this->postJson("/api/orders/{$order->reference}/verify")->assertOk()->assertJsonPath('data.status', Order::CANCELLED);
 
-    expect($order->fresh()->status)->toBe(Order::PENDING_PAYMENT);
+    expect($order->fresh()->status)->toBe(Order::CANCELLED)
+        ->and($product->fresh()->reserved_stock)->toBe(0);
 });
+
+it('recovers a missing payment URL from an unpaid Paystack reference', function (string $providerStatus) {
+    $buyer = User::factory()->create();
+    Sanctum::actingAs($buyer);
+    $product = sellerProduct();
+    $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))->assertCreated();
+    $order = Order::firstOrFail();
+    $originalReference = $order->reference;
+    $order->forceFill(['payment_url' => null])->save();
+
+    Http::swap(new Factory());
+    Http::fake([
+        'api.paystack.co/transaction/verify/*' => Http::response(['status' => true, 'data' => paystackPaid($order, ['status' => $providerStatus])]),
+        'api.paystack.co/transaction/initialize' => function ($request) {
+            return Http::response([
+                'status' => true,
+                'data' => ['authorization_url' => 'https://checkout.paystack.com/recovered', 'access_code' => 'recovered', 'reference' => $request['reference']],
+            ]);
+        },
+    ]);
+
+    $this->postJson("/api/orders/{$order->reference}/verify")
+        ->assertOk()
+        ->assertJsonPath('data.status', Order::PENDING_PAYMENT)
+        ->assertJsonPath('data.payment_url', 'https://checkout.paystack.com/recovered');
+
+    expect($order->fresh()->payment_url)->toBe('https://checkout.paystack.com/recovered');
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/transaction/initialize')
+        && $request['reference'] !== $originalReference);
+    expect($order->fresh()->reference)->not->toBe($originalReference);
+    $renewedOrder = $order->fresh();
+    expect($renewedOrder->previous_references)->toContain($originalReference);
+    $body = json_encode(['event' => 'charge.success', 'data' => paystackPaid($renewedOrder, ['reference' => $originalReference])]);
+    $signature = hash_hmac('sha512', $body, 'sk_test_secret');
+    $this->call('POST', '/api/webhooks/paystack', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_PAYSTACK_SIGNATURE' => $signature], $body)
+        ->assertOk();
+    expect($renewedOrder->fresh()->status)->toBe(Order::PAID);
+})->with(['pending before payment' => 'pending', 'abandoned before opening saved URL' => 'abandoned']);
 
 it('only lets buyers see their own orders', function () {
     $owner = User::factory()->create();
@@ -229,18 +308,79 @@ it('accepts a signed Paystack webhook, ignores a forged one, and is safe to repe
     expect($order->fresh()->status)->toBe(Order::PAID)->and($product->fresh()->stock)->toBe(4);
 });
 
+it('verifies a payment made against a retired reference from the buyer return route', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $product = sellerProduct();
+    $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))->assertCreated();
+    $order = Order::firstOrFail();
+    $retiredReference = $order->reference;
+    $order->forceFill(['payment_url' => null])->save();
+    $order->renewPendingPaymentReference();
+    $order->refresh();
+
+    Http::swap(new Factory());
+    Http::fake(['api.paystack.co/transaction/verify/*' => function ($request) use ($order, $retiredReference) {
+        $isRetiredReference = str_ends_with($request->url(), rawurlencode($retiredReference));
+        $payment = paystackPaid($order, [
+            'reference' => $isRetiredReference ? $retiredReference : (string) $order->reference,
+            'status' => $isRetiredReference ? 'success' : 'pending',
+        ]);
+
+        return Http::response(['status' => true, 'data' => $payment]);
+    }]);
+
+    $this->postJson("/api/orders/{$order->reference}/verify")
+        ->assertOk()
+        ->assertJsonPath('data.status', Order::PAID);
+
+    expect($order->fresh()->paid_reference)->toBe($retiredReference)
+        ->and($product->fresh()->stock)->toBe(4);
+});
+
+it('flags a second successful payment reference for refund without consuming stock twice', function () {
+    Sanctum::actingAs(User::factory()->create());
+    $product = sellerProduct(['stock' => 2]);
+    $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 1]]))->assertCreated();
+    $order = Order::firstOrFail();
+    $firstReference = $order->reference;
+    $order->forceFill(['payment_url' => null])->save();
+    $secondReference = $order->renewPendingPaymentReference();
+
+    expect($order->fresh()->applyPayment(paystackPaid($order->fresh(), ['reference' => $firstReference])))->toBe('paid')
+        ->and($order->fresh()->applyPayment(paystackPaid($order->fresh(), ['reference' => $secondReference])))->toBe('needs_refund')
+        ->and($order->fresh()->applyPayment(paystackPaid($order->fresh(), ['reference' => $secondReference])))->toBe('needs_refund')
+        ->and($order->fresh()->status)->toBe(Order::PAID)
+        ->and($order->fresh()->duplicate_payment_references)->toContain($secondReference)
+        ->and($product->fresh()->stock)->toBe(1);
+});
+
+it('acknowledges signed Paystack events that do not belong to an order', function () {
+    $body = json_encode(['event' => 'transfer.success', 'data' => ['reference' => 'unrelated-transfer']]);
+    $signature = hash_hmac('sha512', $body, 'sk_test_secret');
+
+    $this->call('POST', '/api/webhooks/paystack', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_PAYSTACK_SIGNATURE' => $signature], $body)
+        ->assertOk()
+        ->assertJsonPath('received', true);
+
+    $this->call('POST', '/api/webhooks/paystack', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_PAYSTACK_SIGNATURE' => 'forged'], $body)
+        ->assertStatus(400);
+});
+
 it('frees the stock of unpaid orders after the payment window', function () {
     Sanctum::actingAs(User::factory()->create());
     $product = sellerProduct(['stock' => 2]);
     $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 2]]))->assertCreated();
-    expect($product->fresh()->stock)->toBe(0);
+    expect($product->fresh()->stock)->toBe(2)
+        ->and($product->fresh()->reserved_stock)->toBe(2);
 
     Order::first()->forceFill(['expires_at' => now()->subMinute()])->save();
 
     Sanctum::actingAs(User::factory()->create());
     $this->postJson('/api/checkout', checkoutPayload([['product_id' => $product->id, 'quantity' => 2]]))->assertCreated();
 
-    expect(Order::where('status', Order::CANCELLED)->count())->toBe(1)->and($product->fresh()->stock)->toBe(0);
+    expect(Order::where('status', Order::CANCELLED)->count())->toBe(1)
+        ->and($product->fresh()->stock)->toBe(2)
+        ->and($product->fresh()->reserved_stock)->toBe(2);
 });
 
 it('re-reserves the stock when a payment arrives after the window, or flags a refund if it sold out', function () {

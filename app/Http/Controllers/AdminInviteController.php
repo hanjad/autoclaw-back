@@ -47,7 +47,7 @@ class AdminInviteController extends Controller
         $email = strtolower($request->input('email'));
 
         // Someone who already has an account can be invited too: they confirm with their password
-        $existing = User::where('email', $email)->first();
+        $existing = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
         if ($existing && ($problem = $this->cannotBecomeAdmin($existing))) {
             return response()->json(['message' => $problem], 422);
@@ -121,7 +121,7 @@ class AdminInviteController extends Controller
 
         return response()->json([
             'email' => $invite->email,
-            'existing_user' => User::where('email', $invite->email)->exists(),
+            'existing_user' => User::whereRaw('LOWER(email) = ?', [strtolower($invite->email)])->exists(),
         ], 200);
     }
 
@@ -141,7 +141,7 @@ class AdminInviteController extends Controller
             return response()->json(['message' => 'This invite is invalid or has expired.'], 410);
         }
 
-        $isExisting = User::where('email', $preview->email)->exists();
+        $isExisting = User::whereRaw('LOWER(email) = ?', [strtolower($preview->email)])->exists();
 
         $validator = Validator::make($request->all(), $isExisting
             ? ['password' => 'required|string']
@@ -177,7 +177,12 @@ class AdminInviteController extends Controller
                 return response()->json(['message' => 'This invite is invalid or has expired.'], 410);
             }
 
-            $user = User::where('email', $invite->email)->lockForUpdate()->first();
+            if (RateLimiter::tooManyAttempts($attemptKey, 5)) {
+                DB::rollBack();
+                return response()->json(['message' => 'Too many wrong passwords. Ask for a new invite.'], 429);
+            }
+
+            $user = User::whereRaw('LOWER(email) = ?', [strtolower($invite->email)])->lockForUpdate()->first();
 
             if ($user) {
                 if ($problem = $this->cannotBecomeAdmin($user)) {
@@ -195,6 +200,7 @@ class AdminInviteController extends Controller
                     ], 422);
                 }
 
+                $user->tokens()->delete();
                 $user->role = 'admin';
                 $user->email_verified_at ??= now();
                 $user->save();

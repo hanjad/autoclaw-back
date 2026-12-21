@@ -14,12 +14,20 @@
 2. **Settings, API Keys & Webhooks**: copy the **Secret key** (`sk_test_...`). You don't need the public key.
 3. Backend settings, locally in `.env` and on Render under Environment:
 
-       PAYSTACK_SECRET_KEY=sk_test_xxxxxxxx
-       FRONTEND_URL=https://your-real-site.vercel.app     (buyers are sent back here)
+       PAYSTACK_TEST_SECRET_KEY=sk_test_xxxxxxxx
+       PAYSTACK_CHECKOUT_ENABLED=true
+       PAYSTACK_ACTIVE_MODE=test
+       FRONTEND_URL=https://your-real-site.vercel.app
 
-   If the Paystack webhook page shows a separate signing secret, also set `PAYSTACK_WEBHOOK_SECRET`.
-4. On the same Paystack page set the **Test Webhook URL** to `https://autoclaw-q1jv.onrender.com/api/webhooks/paystack` and save.
-5. Create the new tables: `php artisan migrate` (Render runs it for you on every start).
+   Buyers return to the URL configured by `FRONTEND_URL` after payment.
+
+   If Paystack shows a separate test webhook signing secret, set `PAYSTACK_TEST_WEBHOOK_SECRET`.
+4. Set the **Test Webhook URL** to `https://autoclaw-q1jv.onrender.com/api/webhooks/paystack` and save.
+5. Run `php artisan migrate` (Render runs it for you on every start). Configure the Laravel scheduler on the server; it runs expiry cleanup and interrupted initialization reconciliation every minute.
+
+### Deploying the order migrations to an existing checkout database
+
+If the database already contains orders from the earlier checkout implementation, keep `PAYSTACK_ACTIVE_MODE` set to the mode those orders used and keep that mode's Paystack key configured. The migrations convert pending stock holds and record the active mode for legacy orders that have no mode saved. Stop the old API and scheduler workers while the reservation backfill runs so they cannot cancel or change orders during conversion, then deploy the new code and let Render run migrations before starting the new workers. Confirm the new migrations show as **Ran** before enabling checkout. If order tables have never been deployed and there is no order ledger yet, there are no legacy orders to drain.
 
 ## Try it
 Register a buyer, put another seller's product in the cart, press Checkout, fill in the delivery details and pay with Paystack's test card
@@ -28,8 +36,7 @@ You should land on "Payment received", the order shows as **Paid** under My orde
 Closing the Paystack page without paying leaves the order "Awaiting payment" with a Complete payment button until it expires.
 
 ## Going live
-Paystack needs your business details verified before it gives you live keys. Then swap in `sk_live_...`, set the **Live Webhook URL**
-(it is separate from the test one), and try a small real payment. Paystack charges a fee per transaction; check their pricing page.
+Paystack needs your business details verified before it gives you live keys. Keep the test credentials configured for existing test orders, add `PAYSTACK_LIVE_SECRET_KEY` (and `PAYSTACK_LIVE_WEBHOOK_SECRET` if separate), then set `PAYSTACK_ACTIVE_MODE=live`. Checkout remains disabled unless `PAYSTACK_CHECKOUT_ENABLED=true`. Keep both mode credentials available so old orders continue to verify with their recorded mode. Configure the **Live Webhook URL** separately and try a small real payment. Paystack charges a fee per transaction; check their pricing page.
 
 ## What it doesn't do yet
 - **Sellers are not paid automatically.** Every payment lands in your Paystack balance. Paying sellers (Paystack transfers), ideally released
@@ -39,7 +46,21 @@ Paystack needs your business details verified before it gives you live keys. The
 ## Troubleshooting
 | Symptom | Cause |
 |---|---|
-| "Payments are not set up yet" (503) | `PAYSTACK_SECRET_KEY` is missing on the server |
-| "We could not start the payment" (502) | Wrong or expired key, or Paystack is unreachable; see the Render log |
+| "Payments are not set up yet" (503) | Checkout is disabled or credentials for `PAYSTACK_ACTIVE_MODE` are missing |
+| Payment setup is still being reconciled | Initialization may have reached Paystack without returning a saved URL; Check again or the scheduled reconciler will create a fresh payment reference and retry until the order expires |
 | Paid on Paystack but the order stays unpaid | The webhook URL is wrong or the secret differs, and the buyer closed the page. Open the order page and press Check again, or fix the webhook |
 | Buyer lands on the wrong site after paying | `FRONTEND_URL` isn't your real site |
+
+## AWS S3 uploads
+Product images and shop logos use `PUBLIC_DISK`; verification documents use `PRIVATE_DISK`. For S3, configure these backend environment values:
+
+    PUBLIC_DISK=s3_public
+    PRIVATE_DISK=s3_private
+    AWS_ACCESS_KEY_ID=...
+    AWS_SECRET_ACCESS_KEY=...
+    AWS_DEFAULT_REGION=...
+    AWS_PUBLIC_BUCKET=...
+    AWS_PRIVATE_BUCKET=...
+    AWS_PUBLIC_URL=https://... (optional CDN or bucket URL)
+
+Set `AWS_PUBLIC_URL` to your CloudFront distribution domain when using CloudFront Origin Access Control (recommended), and keep S3 Block Public Access enabled. Set `AWS_PUBLIC_BUCKET` and `AWS_PRIVATE_BUCKET` explicitly to their respective buckets; the private disk requires a dedicated bucket and never falls back to `AWS_BUCKET`. If serving public objects directly from S3 instead, allow public `s3:GetObject` only for `product_images/*` and `shop_logos/*`; never grant public reads to the private bucket. Uploads do not set object ACLs, which works with S3 buckets that disable ACLs. S3 write failures throw and are logged instead of silently saving a missing file path. [AWS recommends keeping S3 Block Public Access enabled and using CloudFront OAC for public content](https://docs.aws.amazon.com/AmazonS3/latest/userguide/access-management.html).

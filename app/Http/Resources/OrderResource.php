@@ -27,7 +27,7 @@ class OrderResource extends JsonResource
             ],
             'notes' => $this->notes,
             // Only while the buyer can still pay
-            'payment_url' => $this->status === Order::PENDING_PAYMENT ? $this->payment_url : null,
+            'payment_url' => $this->status === Order::PENDING_PAYMENT && $this->expires_at?->isFuture() ? $this->payment_url : null,
             'expires_at' => $this->expires_at,
             'paid_at' => $this->paid_at,
             'created_at' => $this->created_at,

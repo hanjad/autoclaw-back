@@ -81,13 +81,29 @@ it('marks public products as owned only for the vendor authenticated by the bear
     $this->getJson("/api/products/{$product->id}")->assertOk()->assertJsonPath('data.is_own', $isOwn);
 })->with(['guest' => [null, false], 'owner' => ['owner', true], 'another vendor' => ['other', false]]);
 
+it('round trips available stock through the vendor editor without changing physical stock', function () {
+    $vendor = User::factory()->create(['role' => 'vendor']);
+    $product = $this->createShop($vendor)->products()->create(array_replace($this->productData, ['stock' => 10]));
+    $product->forceFill(['reserved_stock' => 3])->save();
+    Sanctum::actingAs($vendor);
+
+    $available = $this->getJson('/api/vendor/products')->assertOk()
+        ->assertJsonPath('data.0.id', $product->id)
+        ->assertJsonPath('data.0.stock', 7)
+        ->json('data.0.stock');
+
+    $this->putJson("/api/products/{$product->id}", ['stock' => $available])->assertOk();
+
+    expect($product->fresh()->stock)->toBe(10)
+        ->and($product->fresh()->reserved_stock)->toBe(3);
+});
+
 it('stores and replaces product images on the configured disk', function () {
     config([
         'marketplace.public_disk' => 'catalogue',
         'filesystems.disks.catalogue' => ['driver' => 'local'],
     ]);
     Storage::fake('catalogue');
-    Storage::fake('public');
     $vendor = User::factory()->create();
     $this->createShop($vendor);
     Sanctum::actingAs($vendor);
