@@ -34,7 +34,7 @@ return new class extends Migration {
             }
 
             DB::table('order_items')
-                ->whereIn('order_id', $pendingOrderIds)
+                ->whereIntegerInRaw('order_id', $pendingOrderIds->all())
                 ->whereNotNull('product_id')
                 ->select('product_id', DB::raw('SUM(quantity) as held'))
                 ->groupBy('product_id')->get()->each(function ($row) {

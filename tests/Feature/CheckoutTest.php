@@ -292,6 +292,11 @@ it('recovers a missing payment URL from an unpaid Paystack reference', function 
     $renewedOrder = $order->fresh();
     expect($renewedOrder->previous_references)->toContain($originalReference);
     $body = json_encode(['event' => 'charge.success', 'data' => paystackPaid($renewedOrder, ['reference' => $originalReference])]);
+    Http::swap(new Factory());
+    Http::fake(['api.paystack.co/transaction/verify/*' => Http::response([
+        'status' => true,
+        'data' => paystackPaid($renewedOrder, ['reference' => $originalReference]),
+    ])]);
     $signature = hash_hmac('sha512', $body, 'sk_test_secret');
     $this->call('POST', '/api/webhooks/paystack', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_PAYSTACK_SIGNATURE' => $signature], $body)
         ->assertOk();
@@ -321,6 +326,10 @@ it('accepts a signed Paystack webhook, ignores a forged one, and is safe to repe
     $order = Order::first();
 
     $body = json_encode(['event' => 'charge.success', 'data' => paystackPaid($order)]);
+    Http::fake(['api.paystack.co/transaction/verify/*' => Http::response([
+        'status' => true,
+        'data' => paystackPaid($order),
+    ])]);
 
     $this->call('POST', '/api/webhooks/paystack', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_PAYSTACK_SIGNATURE' => 'forged'], $body)
         ->assertStatus(400);
@@ -332,7 +341,36 @@ it('accepts a signed Paystack webhook, ignores a forged one, and is safe to repe
             ->assertOk();
     }
 
+    Http::assertSent(fn ($request) => str_contains($request->url(), '/transaction/verify/')
+        && $request->hasHeader('Authorization', 'Bearer sk_test_secret'));
     expect($order->fresh()->status)->toBe(Order::PAID)->and($product->fresh()->stock)->toBe(4);
+});
+
+it('does not settle a legacy order webhook without an originating mode', function () {
+    $order = Order::forceCreate([
+        'reference' => 'ACL-legacy-no-mode',
+        'user_id' => User::factory()->create()->id,
+        'status' => Order::PENDING_PAYMENT,
+        'subtotal' => 15000,
+        'total' => 15000,
+        'currency' => 'NGN',
+        'paystack_mode' => null,
+        'shipping_name' => 'Ada Obi',
+        'shipping_phone' => '08031234567',
+        'shipping_address' => '5 Allen Avenue',
+        'shipping_city' => 'Ikeja',
+        'shipping_state' => 'Lagos',
+        'expires_at' => now()->addMinutes(30),
+    ]);
+    $body = json_encode(['event' => 'charge.success', 'data' => paystackPaid($order)]);
+    $signature = hash_hmac('sha512', $body, 'sk_test_secret');
+
+    $this->call('POST', '/api/webhooks/paystack', [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_X_PAYSTACK_SIGNATURE' => $signature,
+    ], $body)->assertOk()->assertJsonPath('reconciliation_required', true);
+
+    expect($order->fresh()->status)->toBe(Order::PENDING_PAYMENT);
 });
 
 it('verifies a payment made against a retired reference from the buyer return route', function () {
@@ -408,6 +446,10 @@ it('accepts an old order webhook signed with its mode key after the shared secre
         'expires_at' => now()->addMinutes(30),
     ]);
     $body = json_encode(['event' => 'charge.success', 'data' => paystackPaid($order)]);
+    Http::fake(['api.paystack.co/transaction/verify/*' => Http::response([
+        'status' => true,
+        'data' => paystackPaid($order),
+    ])]);
     $signature = hash_hmac('sha512', $body, 'sk_live_old_mode');
 
     $this->call('POST', '/api/webhooks/paystack', [], [], [], [

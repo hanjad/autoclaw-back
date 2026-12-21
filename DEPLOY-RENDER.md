@@ -97,17 +97,23 @@ verification codes and invite links appear in Render's **Logs** tab, so you can 
 
 Product images, shop logos and **verification documents** live in `storage/app`. In `render.yaml` uncomment the `disk:`
 block (mount path `/var/www/html/storage/app`) and redeploy. A service with a disk runs as a single instance, which is
-fine for now. For S3, set `PUBLIC_DISK=s3_public` and `PRIVATE_DISK=s3_private` only after copying existing files and checking
-that the paths recorded in the database exist on the destination disks. For example, from a host with the current local
-storage mounted and AWS CLI configured:
+fine for now. Before switching selectors, configure the Render API environment with `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_PUBLIC_BUCKET` and `AWS_PRIVATE_BUCKET`; set `AWS_PUBLIC_URL` when using
+a CDN or public bucket URL. Keep `PUBLIC_DISK=public` and `PRIVATE_DISK=local` during setup. See [PAYSTACK.md's S3 setup](PAYSTACK.md#aws-s3-uploads)
+for bucket access guidance. From a host with the current local storage mounted and AWS CLI configured, copy the existing files:
 
     aws s3 sync storage/app/public s3://YOUR_PUBLIC_BUCKET
     aws s3 sync storage/app/private s3://YOUR_PRIVATE_BUCKET
 
-Keep the relative paths unchanged, compare source and destination object counts, and verify sample product images and
-admin-only verification document views before switching the selectors. Keep separate buckets; verification documents must
-never be public. The S3 disks send `bucket-owner-full-control` so uploads work with S3 Object Ownership set to Bucket owner
-enforced. Keep the local copies until the S3 cutover is verified.
+Keep the relative paths unchanged and use separate buckets; verification documents must never be public. The S3 disks send
+`bucket-owner-full-control` for buckets with Object Ownership set to Bucket owner enforced. After the initial copy, run a
+separate, no-traffic API instance with `PUBLIC_DISK=s3_public` and `PRIVATE_DISK=s3_private` to compare source and destination
+object counts and verify sample product images and admin-only document views against the destination disks. Checks through
+the active local-disk instance do not verify the S3 copy.
+
+For cutover, stop upload traffic and wait for in-flight uploads to finish. Run the final sync for both buckets, repeat the
+destination-specific checks, then switch the production API selectors to `s3_public` and `s3_private` and redeploy. Keep the
+local copies until the cutover is verified.
 
 Order reservations also change how product stock is stored and edited. After deploying this version with reservation
 columns in use, do not route catalogue traffic back to an older API: it displays held units as available and can overwrite
