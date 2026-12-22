@@ -203,6 +203,7 @@ class ProductController extends Controller
             'description' => 'sometimes|required|string',
             'initial_price' => 'sometimes|required|integer|min:0',
             'stock' => 'sometimes|required|integer|min:0',
+            'expected_stock' => 'required_with:stock|integer|min:0',
             'image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
         ]);
 
@@ -235,7 +236,18 @@ class ProductController extends Controller
                 'name', 'brand', 'category', 'description',
                 'initial_price',
             ]));
-            if ($request->has('stock')) $product->stock = (int) $request->input('stock') + (int) $product->reserved_stock;
+            if ($request->has('stock')) {
+                // Checked under the row lock: a sale or reservation since the form loaded must not be overwritten
+                $available = max(0, $product->stock - (int) $product->reserved_stock);
+                if ((int) $request->input('expected_stock') !== $available) {
+                    DB::rollBack();
+                    return response()->json([
+                        'message' => "Stock changed to {$available} while you were editing. Check it and save again.",
+                        'current_stock' => $available,
+                    ], 409);
+                }
+                $product->stock = (int) $request->input('stock') + (int) $product->reserved_stock;
+            }
 
             if ($request->hasFile('image')) {
                 $oldImage = $product->image;
