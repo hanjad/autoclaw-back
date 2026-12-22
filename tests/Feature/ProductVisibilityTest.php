@@ -92,7 +92,7 @@ it('round trips available stock through the vendor editor without changing physi
         ->assertJsonPath('data.0.stock', 7)
         ->json('data.0.stock');
 
-    $this->putJson("/api/products/{$product->id}", ['stock' => $available])->assertOk();
+    $this->putJson("/api/products/{$product->id}", ['stock' => $available, 'expected_stock' => $available])->assertOk();
 
     expect($product->fresh()->stock)->toBe(10)
         ->and($product->fresh()->reserved_stock)->toBe(3);
@@ -109,8 +109,8 @@ it('stores and replaces product images on the configured disk', function () {
     Sanctum::actingAs($vendor);
 
     $id = $this->postJson('/api/products', $this->productData + [
-        'image' => UploadedFile::fake()->image('original.jpg'),
-    ])->assertCreated()->json('data.id');
+            'image' => UploadedFile::fake()->image('original.jpg'),
+        ])->assertCreated()->json('data.id');
     $product = Product::findOrFail($id);
     $original = $product->image;
     Storage::disk('catalogue')->assertExists($original);
@@ -139,8 +139,8 @@ it('uses the storage driver URL for nonlocal product images', function () {
     Storage::shouldReceive('disk')->with('catalogue')->andReturn($disk);
 
     $product = $this->createShop(User::factory()->create())->products()->create($this->productData + [
-        'image' => 'product_images/photo.jpg',
-    ]);
+            'image' => 'product_images/photo.jpg',
+        ]);
 
     $this->getJson("/api/products/{$product->id}")->assertOk()
         ->assertJsonPath('data.product_image', 'https://cdn.example.test/product_images/photo.jpg');

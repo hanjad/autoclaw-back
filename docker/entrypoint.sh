@@ -41,4 +41,15 @@ fi
 # Files created above belong to root; Apache runs as www-data
 chown -R www-data:www-data storage bootstrap/cache
 
+# Laravel scheduler: releases expired reservations and reconciles interrupted payments every minute.
+# Runs beside Apache as www-data, and is restarted if it ever stops.
+if [ "${RUN_SCHEDULER:-true}" = "true" ]; then
+  (
+    while true; do
+      runuser -u www-data -- php artisan schedule:work || true
+      sleep 5
+    done
+  ) &
+fi
+
 exec "$@"
