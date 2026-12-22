@@ -44,6 +44,8 @@ chown -R www-data:www-data storage bootstrap/cache
 # Laravel scheduler: releases expired reservations and reconciles interrupted payments every minute.
 # Runs beside Apache as www-data, and is restarted if it ever stops.
 if [ "${RUN_SCHEDULER:-true}" = "true" ]; then
+  # A job killed by the last shutdown leaves its overlap lock behind (up to 15 minutes); clear it
+  runuser -u www-data -- php artisan schedule:clear-cache || true
   (
     while true; do
       runuser -u www-data -- php artisan schedule:work || true
