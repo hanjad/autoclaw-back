@@ -6,6 +6,7 @@ use App\Http\Resources\VendorOrderItemResource;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Shop;
+use App\Services\OrderMailer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -42,6 +43,10 @@ class VendorOrderController extends Controller
         if (!$item->moveTo($data['status'], $data['reason'] ?? null)) {
             return response()->json(['message' => "This item is already {$item->fulfillment_status}."], 409);
         }
+
+        $item->fulfillment_status === OrderItem::SHIPPED
+            ? OrderMailer::shipped($item)
+            : OrderMailer::cancelled($item);
 
         if ($item->fulfillment_status === OrderItem::CANCELLED) {
             Log::critical('Vendor cancelled a paid item; the buyer is owed a refund.', [

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\OrderMailer;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -236,6 +237,9 @@ class Order extends Model
             $order->paid_at = now();
             $order->paid_reference = $paymentReference;
             $order->save();
+
+            // Only reached the first time an order becomes paid, and sent only once that is committed
+            DB::afterCommit(fn () => OrderMailer::paid($order->id));
 
             return 'paid';
         });
