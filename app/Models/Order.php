@@ -32,6 +32,11 @@ class Order extends Model
         return $this->belongsTo(User::class);
     }
 
+    public function refunds(): HasMany
+    {
+        return $this->hasMany(Refund::class);
+    }
+
     public function items(): HasMany
     {
         return $this->hasMany(OrderItem::class);
@@ -167,6 +172,7 @@ class Order extends Model
                 $duplicates[] = $paymentReference;
                 $order->duplicate_payment_references = array_values(array_unique($duplicates));
                 $order->save();
+                DB::afterCommit(fn () => OrderMailer::refundDue($order->id, 'We received a second payment for this order.'));
 
                 Log::critical('Duplicate successful Paystack payment requires refund.', [
                     'order_id' => $order->id,
@@ -196,6 +202,7 @@ class Order extends Model
                         $order->paid_at = now();
                         $order->paid_reference = $paymentReference;
                         $order->save();
+                        DB::afterCommit(fn () => OrderMailer::refundDue($order->id, 'We could not fill your order.'));
                         return 'needs_refund';
                     }
                 }
@@ -222,6 +229,7 @@ class Order extends Model
                         $order->paid_at = now();
                         $order->paid_reference = $paymentReference;
                         $order->save();
+                        DB::afterCommit(fn () => OrderMailer::refundDue($order->id, 'We could not fill your order.'));
 
                         return 'needs_refund';
                     }

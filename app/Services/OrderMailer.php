@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\OrderUpdate;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Refund;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
@@ -49,8 +50,51 @@ class OrderMailer
         self::toBuyer($item, 'Your item is on the way', 'The seller has shipped this item.');
     }
 
+    // The whole payment has to go back: tell the buyer, and alert the admin
+    public static function refundDue(int $orderId, string $why): void
+    {
+        $order = self::safely(fn () => Order::with('user', 'items')->find($orderId));
+        if (!$order) return;
+
+        self::send($order->user?->email, fn () => new OrderUpdate(
+            "A refund is due on order {$order->reference}",
+            "{$why} You are due a refund of the amount below.",
+            self::lines($order->items),
+            $order->total,
+            '/orders',
+        ));
+        self::alertAdmin($order, $why, $order->items, $order->total);
+    }
+
+    public static function refunded(Order $order, Refund $refund): void
+    {
+        $order->loadMissing('user');
+
+        self::send($order->user?->email, fn () => new OrderUpdate(
+            "Your refund for order {$order->reference}",
+            "We have sent your refund. Refund reference: {$refund->paystack_reference}. Your bank may take some days to show it.",
+            [],
+            $refund->amount,
+            '/orders',
+        ));
+    }
+
+    private static function alertAdmin(Order $order, string $why, $items, int $amount): void
+    {
+        self::send(config('services.orders.alert_email'), fn () => new OrderUpdate(
+            "Refund needed: {$order->reference}",
+            $why,
+            self::lines($items),
+            $amount,
+            '/admin/orders',
+        ));
+    }
+
     public static function cancelled(OrderItem $item): void
     {
+        $order = self::safely(fn () => $item->order()->first());
+        if ($order) self::alertAdmin($order, "A seller cancelled an item: {$item->cancel_reason}", collect([$item]), $item->line_total);
+
         self::toBuyer(
             $item,
             'An item in your order was cancelled',

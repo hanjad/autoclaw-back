@@ -40,6 +40,11 @@ return [
     ],
 
     // Used server-side only: resolves bank account names during shop verification (free endpoint).
+    // Where "refund needed" alerts go
+    'orders' => [
+        'alert_email' => env('ORDER_ALERT_EMAIL'),
+    ],
+
     'paystack' => [
         'secret' => env('PAYSTACK_SECRET_KEY'),
         // Only if Paystack shows a separate webhook signing secret; otherwise the secret key above is used
