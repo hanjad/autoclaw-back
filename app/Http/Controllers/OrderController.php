@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Exceptions\PaystackException;
 use App\Http\Resources\OrderResource;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Services\PaystackService;
 use Illuminate\Http\Request;
 
@@ -26,6 +27,20 @@ class OrderController extends Controller
     public function show(Request $request, string $reference)
     {
         return new OrderResource($this->own($request, $reference)->load('items.shop'));
+    }
+
+    // The buyer confirms that a shipped line has arrived
+    public function received(Request $request, string $reference, int $itemId)
+    {
+        $order = $this->own($request, $reference);
+        abort_unless($order->status === Order::PAID, 404);
+        $item = $order->items()->whereKey($itemId)->firstOrFail();
+
+        if (!$item->moveTo(OrderItem::DELIVERED)) {
+            return response()->json(['message' => 'Only a shipped item can be marked as received.'], 409);
+        }
+
+        return new OrderResource($order->load('items.shop'));
     }
 
     // The buyer came back from Paystack: ask Paystack what happened and update the order

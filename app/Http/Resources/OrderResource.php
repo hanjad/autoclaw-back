@@ -41,6 +41,10 @@ class OrderResource extends JsonResource
                 'quantity' => $item->quantity,
                 'line_total' => $item->line_total,
                 'fulfillment_status' => $item->fulfillment_status,
+                'shipped_at' => $item->shipped_at,
+                'delivered_at' => $item->delivered_at,
+                'cancelled_at' => $item->cancelled_at,
+                'cancel_reason' => $item->cancel_reason,
             ])),
         ];
     }

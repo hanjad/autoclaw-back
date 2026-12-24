@@ -21,6 +21,10 @@ class VendorOrderItemResource extends JsonResource
             'quantity' => $this->quantity,
             'line_total' => $this->line_total,
             'fulfillment_status' => $this->fulfillment_status,
+            'shipped_at' => $this->shipped_at,
+            'delivered_at' => $this->delivered_at,
+            'cancelled_at' => $this->cancelled_at,
+            'cancel_reason' => $this->cancel_reason,
             'paid_at' => $order->paid_at,
             'buyer' => [
                 'name' => $order->shipping_name,

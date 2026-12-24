@@ -35,6 +35,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/orders', [OrderController::class, 'index']);
     Route::get('/orders/{reference}', [OrderController::class, 'show']);
     Route::post('/orders/{reference}/verify', [OrderController::class, 'verify'])->middleware('throttle:30,1');
+    Route::post('/orders/{reference}/items/{itemId}/received', [OrderController::class, 'received'])->whereNumber('itemId');
 });
 
 // Public: browse the catalogue
@@ -71,6 +72,7 @@ Route::middleware(['auth:sanctum', 'user.role:vendor'])->prefix('vendor')->group
     Route::post('/shop/verification', [VendorShopController::class, 'submitVerification'])->middleware('throttle:10,60');
     Route::get('/banks', [VendorShopController::class, 'banks']);
     Route::get('/orders', [VendorOrderController::class, 'index']);
+    Route::patch('/orders/{id}', [VendorOrderController::class, 'update'])->whereNumber('id');
 });
 
 // Admin only
