@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\OrderUpdate;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Payout;
 use App\Models\Refund;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -88,6 +89,44 @@ class OrderMailer
             $amount,
             '/admin/orders',
         ));
+    }
+
+    public static function paidOut(Payout $payout, $items): void
+    {
+        $shop = self::safely(fn () => $payout->shop()->with('vendor')->first());
+
+        self::send($shop?->vendor?->email, fn () => new OrderUpdate(
+            'Your Autoclaw payout has been sent',
+            "We have sent your payout. Transfer reference: {$payout->reference}. Commission: ₦" . number_format($payout->commission) . '.',
+            self::lines($items),
+            $payout->amount,
+            '/vendor/orders',
+        ));
+    }
+
+    // Starts the buyer's problem window and the vendor's payout clock
+    public static function delivered(OrderItem $item, bool $byAdmin = false): void
+    {
+        $order = self::safely(fn () => $item->order()->with('user')->first());
+        if (!$order) return;
+        $shop = self::safely(fn () => $item->shop()->with('vendor')->first());
+
+        self::send($shop?->vendor?->email, fn () => new OrderUpdate(
+            "Item delivered ({$order->reference})",
+            'This item was delivered. Payment follows within 3 working days after the 3-day problem reporting period ends, unless a problem is reported.',
+            self::lines(collect([$item])),
+            $item->line_total,
+            '/vendor/orders',
+        ));
+
+        // A buyer who confirmed receipt themselves needs no notice
+        if ($byAdmin) {
+            self::toBuyer(
+                $item,
+                'Your item was marked as delivered',
+                'We marked this item as delivered. If it is missing, damaged or wrong, tell us within 3 days. This does not limit your legal rights.',
+            );
+        }
     }
 
     public static function cancelled(OrderItem $item): void

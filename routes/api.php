@@ -9,6 +9,7 @@ use App\Http\Controllers\VendorOrderController;
 use App\Http\Controllers\PaystackWebhookController;
 use App\Http\Controllers\AdminShopController;
 use App\Http\Controllers\AdminOrderController;
+use App\Http\Controllers\AdminPayoutController;
 use App\Http\Controllers\VendorShopController;
 use App\Http\Controllers\AdminInviteController;
 use App\Http\Controllers\ProductDiscountController;
@@ -85,6 +86,8 @@ Route::middleware(['auth:sanctum', 'user.role:admin'])->group(function () {
     });
 
     Route::get('/admin/orders', [AdminOrderController::class, 'index']);
+    Route::get('/admin/payouts', [AdminPayoutController::class, 'index']);
+    Route::post('/admin/payouts', [AdminPayoutController::class, 'store']);
     Route::get('/admin/refunds', [AdminOrderController::class, 'refunds']);
     Route::post('/admin/orders/{id}/refunds', [AdminOrderController::class, 'refund'])->whereNumber('id');
     Route::post('/admin/order-items/{itemId}/delivered', [AdminOrderController::class, 'delivered'])->whereNumber('itemId');

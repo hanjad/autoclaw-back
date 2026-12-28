@@ -43,6 +43,8 @@ return [
     // Where "refund needed" alerts go
     'orders' => [
         'alert_email' => env('ORDER_ALERT_EMAIL'),
+        // Percentage of each sale the platform keeps
+        'commission_percent' => env('COMMISSION_PERCENT', 0),
     ],
 
     'paystack' => [
