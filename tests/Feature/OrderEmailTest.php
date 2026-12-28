@@ -83,3 +83,17 @@ it('still ships the item when mail fails', function () {
 
     expect($item->fresh()->fulfillment_status)->toBe('shipped');
 });
+
+it('tells the vendor about delivery, and the buyer only when an admin marked it', function (bool $byAdmin) {
+    Mail::fake();
+    [$order, $item, $buyer, $vendor] = emailOrder(Order::PAID);
+    $item->forceFill(['fulfillment_status' => 'shipped'])->save();
+
+    Sanctum::actingAs($byAdmin ? User::factory()->create(['role' => 'admin']) : $buyer);
+    $this->postJson($byAdmin
+        ? "/api/admin/order-items/{$item->id}/delivered"
+        : "/api/orders/{$order->reference}/items/{$item->id}/received")->assertOk();
+
+    Mail::assertSent(OrderUpdate::class, $byAdmin ? 2 : 1);
+    Mail::assertSent(OrderUpdate::class, fn ($m) => $m->hasTo($vendor->email));
+})->with([true, false]);

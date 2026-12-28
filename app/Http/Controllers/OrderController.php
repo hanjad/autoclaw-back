@@ -6,6 +6,7 @@ use App\Exceptions\PaystackException;
 use App\Http\Resources\OrderResource;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Services\OrderMailer;
 use App\Services\PaystackService;
 use Illuminate\Http\Request;
 
@@ -39,6 +40,8 @@ class OrderController extends Controller
         if (!$item->moveTo(OrderItem::DELIVERED)) {
             return response()->json(['message' => 'Only a shipped item can be marked as received.'], 409);
         }
+
+        OrderMailer::delivered($item);
 
         return new OrderResource($order->load('items.shop'));
     }

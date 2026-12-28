@@ -87,6 +87,8 @@ class AdminOrderController extends Controller
             return response()->json(['message' => 'Only a shipped item can be marked as delivered.'], 409);
         }
 
+        OrderMailer::delivered($item, byAdmin: true);
+
         return response()->json(['data' => $this->present($item->order->load('user', 'items.shop', 'refunds'))]);
     }
 
